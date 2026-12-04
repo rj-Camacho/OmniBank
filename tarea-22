@@ -1,0 +1,32 @@
+CREATE OR REPLACE FUNCTION core.fn_account_tx_count(p_account_id UUID)
+RETURNS BIGINT
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    v_count BIGINT;
+BEGIN
+    SELECT COALESCE(COUNT(*), 0)
+    INTO v_count
+    FROM core.transactions
+    WHERE account_id = p_account_id;
+
+    RETURN COALESCE(v_count, 0);
+END;
+$$;
+
+SELECT 
+    a.account_number,
+    core.fn_account_tx_count(a.account_id) AS conteo_funcion,
+    (SELECT COUNT(*) FROM core.transactions t WHERE t.account_id = a.account_id) AS conteo_directo
+FROM core.accounts a
+WHERE a.account_number = 'ACCT-1001';
+
+SELECT 
+    a.account_number,
+    core.fn_account_tx_count(a.account_id) AS conteo_funcion,
+    (SELECT COUNT(*) FROM core.transactions t WHERE t.account_id = a.account_id) AS conteo_directo
+FROM core.accounts a
+WHERE a.account_number = 'ACCT-3002';
+
+SELECT core.fn_account_tx_count('00000000-0000-0000-0000-000000000000'::UUID) AS conteo_uuid_desconocido;
