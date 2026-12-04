@@ -1,0 +1,30 @@
+WITH RECURSIVE linaje_ascendente AS (
+    SELECT 
+        unit_id,
+        parent_unit_id,
+        unit_name,
+        0 AS depth,
+        ARRAY[unit_id] AS path
+    FROM core.review_units
+    WHERE unit_id = 4
+
+    UNION ALL
+
+    SELECT 
+        u.unit_id,
+        u.parent_unit_id,
+        u.unit_name,
+        j.depth + 1,
+        j.path || u.unit_id
+    FROM core.review_units u
+    INNER JOIN linaje_ascendente j 
+        ON u.unit_id = j.parent_unit_id
+)
+SELECT 
+    unit_id,
+    unit_name,
+    parent_unit_id,
+    depth,
+    path
+FROM linaje_ascendente
+ORDER BY depth ASC; 
