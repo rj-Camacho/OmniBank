@@ -1,0 +1,72 @@
+CREATE OR REPLACE FUNCTION core.fn_signed_amount(p_type core.tipo_transaccion, p_amount NUMERIC)
+RETURNS NUMERIC
+LANGUAGE plpgsql
+IMMUTABLE
+STRICT
+AS $$
+BEGIN
+    IF p_type = 'DEPOSIT' THEN
+        RETURN ABS(p_amount);
+    ELSE
+        RETURN -ABS(p_amount);
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE PROCEDURE core.prc_record_deposit(p_account_id UUID, p_amount NUMERIC)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_is_active BOOLEAN;
+BEGIN
+    IF p_amount <= 0 THEN
+        RAISE EXCEPTION 'El importe del depósito debe ser estrictamente positivo.';
+    END IF;
+
+    SELECT is_active INTO v_is_active
+    FROM core.accounts
+    WHERE account_id = p_account_id;
+
+    IF NOT FOUND OR v_is_active IS NOT TRUE THEN
+        RAISE EXCEPTION 'La cuenta especificada no existe o se encuentra inactiva.';
+    END IF;
+
+    UPDATE core.accounts
+    SET balance = balance + p_amount,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE account_id = p_account_id;
+
+    INSERT INTO core.transactions (transaction_id, account_id, amount, tx_type, tx_timestamp)
+    VALUES (
+        gen_random_uuid(), 
+        p_account_id, 
+        core.fn_signed_amount('DEPOSIT', p_amount), 
+        'DEPOSIT', 
+        CURRENT_TIMESTAMP
+    );
+END;
+$$;
+
+SELECT account_number, balance, core.fn_account_tx_count(account_id) AS total_tx
+FROM core.accounts
+WHERE account_number = 'ACCT-1001';
+
+BEGIN;
+
+    DO $$
+    DECLARE
+        v_acc_id UUID;
+    BEGIN
+        SELECT account_id INTO v_acc_id FROM core.accounts WHERE account_number = 'ACCT-1001';
+        CALL core.prc_record_deposit(v_acc_id, 25.00);
+    END $$;
+
+    SELECT account_number, balance, core.fn_account_tx_count(account_id) AS total_tx
+    FROM core.accounts
+    WHERE account_number = 'ACCT-1001';
+
+ROLLBACK;
+
+SELECT account_number, balance, core.fn_account_tx_count(account_id) AS total_tx
+FROM core.accounts
+WHERE account_number = 'ACCT-1001';
