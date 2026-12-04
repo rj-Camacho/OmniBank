@@ -1,0 +1,34 @@
+SELECT SUM(balance) AS control_saldo_activo 
+FROM core.accounts 
+WHERE is_active = TRUE;
+
+SELECT 
+    currency,
+    account_type,
+    SUM(balance) AS total_balance,
+    GROUPING(currency) AS g_currency,
+    GROUPING(account_type) AS g_account_type,
+    CASE 
+        WHEN GROUPING(currency) = 1 AND GROUPING(account_type) = 1 THEN 'Total General'
+        WHEN GROUPING(account_type) = 1 THEN 'Subtotal por Moneda'
+        ELSE 'Detalle'
+    END AS nivel_agregacion
+FROM core.accounts
+WHERE is_active = TRUE
+GROUP BY ROLLUP (currency, account_type)
+ORDER BY currency NULLS LAST, account_type NULLS LAST;
+
+SELECT 
+    currency,
+    account_type,
+    SUM(balance) AS total_balance,
+    GROUPING(currency) AS g_currency,
+    GROUPING(account_type) AS g_account_type
+FROM core.accounts
+WHERE is_active = TRUE
+GROUP BY GROUPING SETS (
+    (currency, account_type),
+    (currency),
+    ()
+)
+ORDER BY currency NULLS LAST, account_type NULLS LAST;
