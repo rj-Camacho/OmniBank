@@ -1,20 +1,6 @@
-SELECT SUM(balance) AS control_saldo_activo 
-FROM core.accounts 
-WHERE is_active = TRUE;
-
-SELECT 
-    currency,
-    account_type,
-    SUM(balance) AS total_balance,
-    GROUPING(currency) AS g_currency,
-    GROUPING(account_type) AS g_account_type,
-    CASE 
-        WHEN GROUPING(currency) = 0 AND GROUPING(account_type) = 0 THEN 'Detalle (Moneda y Tipo)'
-        WHEN GROUPING(currency) = 0 AND GROUPING(account_type) = 1 THEN 'Subtotal por Moneda'
-        WHEN GROUPING(currency) = 1 AND GROUPING(account_type) = 0 THEN 'Subtotal por Tipo de Cuenta'
-        WHEN GROUPING(currency) = 1 AND GROUPING(account_type) = 1 THEN 'Total General'
-    END AS nivel_agregacion
-FROM core.accounts
-WHERE is_active = TRUE
-GROUP BY CUBE (currency, account_type)
-ORDER BY g_currency DESC, g_account_type DESC, currency NULLS LAST, account_type NULLS LAST;
+SELECT GROUPING(currency,account_type) AS subtotal_level,
+       currency, account_type, COUNT(*) AS account_count, SUM(balance) AS balance_total
+FROM core.accounts WHERE is_active
+GROUP BY CUBE(currency,account_type)
+ORDER BY subtotal_level,currency,account_type;
+SELECT SUM(balance) AS direct_total FROM core.accounts WHERE is_active;
