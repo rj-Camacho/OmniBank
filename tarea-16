@@ -1,0 +1,30 @@
+SELECT 
+    DATE_TRUNC('month', tx_timestamp) AS mes_inicio,
+    COUNT(DISTINCT account_id) AS cuentas_con_actividad,
+    COUNT(*) AS total_grupos
+FROM core.transactions
+GROUP BY DATE_TRUNC('month', tx_timestamp)
+ORDER BY mes_inicio ASC;
+
+WITH volumen_mensual AS (
+    SELECT 
+        account_id,
+        DATE_TRUNC('month', tx_timestamp) AS mes_inicio,
+        SUM(amount) AS volumen_mensual_bruto
+    FROM core.transactions
+    GROUP BY account_id, DATE_TRUNC('month', tx_timestamp)
+)
+SELECT 
+    account_id,
+    mes_inicio AS mes_actual,
+    volumen_mensual_bruto AS volumen_actual,
+    LAG(mes_inicio) OVER (
+        PARTITION BY account_id 
+        ORDER BY mes_inicio ASC
+    ) AS mes_anterior_observado,
+    LAG(volumen_mensual_bruto) OVER (
+        PARTITION BY account_id 
+        ORDER BY mes_inicio ASC
+    ) AS volumen_anterior_lag
+FROM volumen_mensual
+ORDER BY account_id, mes_inicio ASC;
