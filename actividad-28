@@ -1,0 +1,65 @@
+CREATE OR REPLACE VIEW analytics.vw_account_recorded_flow AS
+SELECT
+    t.transaction_id,
+    t.account_id,
+    a.account_number,
+    a.customer_id,
+    t.tx_type,
+    t.amount,
+    core.fn_signed_amount(t.tx_type, t.amount) AS signed_recorded_flow,
+    SUM(ABS(t.amount)) OVER (
+        PARTITION BY t.account_id ORDER BY t.tx_timestamp, t.transaction_id
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    ) AS cumulative_gross_volume,
+    COUNT(*) OVER (
+        PARTITION BY t.account_id ORDER BY t.tx_timestamp, t.transaction_id
+        RANGE BETWEEN INTERVAL '72 hours' PRECEDING AND CURRENT ROW
+    ) AS events_last_72h,
+    t.tx_timestamp
+FROM core.transactions t
+JOIN core.accounts a ON a.account_id = t.account_id;
+
+WITH staging(event_key, received_at, note) AS (
+    VALUES
+        ('EVT-1', TIMESTAMPTZ '2026-09-01 10:00:00+00', 'primera'),
+        ('EVT-1', TIMESTAMPTZ '2026-09-01 10:00:05+00', 'reintento'),
+        ('EVT-2', TIMESTAMPTZ '2026-09-02 12:00:00+00', 'unica')
+),
+ranked AS (
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY event_key ORDER BY received_at, note) AS rn
+    FROM staging
+)
+SELECT event_key, received_at, note FROM ranked WHERE rn = 1;
+
+WITH acc_cnt AS (
+    SELECT customer_id, COUNT(DISTINCT account_id) AS distinct_accounts_count
+    FROM core.accounts GROUP BY customer_id
+),
+tx_agg AS (
+    SELECT
+        a.customer_id,
+        COALESCE(SUM(ABS(t.amount)), 0) AS gross_volume,
+        COALESCE(SUM(core.fn_signed_amount(t.tx_type, t.amount)), 0) AS net_recorded_flow
+    FROM core.accounts a
+    LEFT JOIN core.transactions t ON t.account_id = a.account_id
+    GROUP BY a.customer_id
+)
+SELECT
+    c.first_name,
+    COALESCE(ac.distinct_accounts_count, 0) AS distinct_accounts_count,
+    COALESCE(ta.gross_volume, 0) AS gross_volume,
+    COALESCE(ta.net_recorded_flow, 0) AS net_recorded_flow
+FROM core.customers c
+LEFT JOIN acc_cnt ac ON ac.customer_id = c.customer_id
+LEFT JOIN tx_agg ta ON ta.customer_id = c.customer_id
+ORDER BY c.first_name;
+
+SELECT * FROM analytics.vw_account_recorded_flow WHERE account_number = 'ACCT-1001' ORDER BY tx_timestamp;
+SELECT c.first_name, COUNT(DISTINCT a.account_id) AS accounts,
+       COALESCE(SUM(ABS(t.amount)), 0) AS gross_volume,
+       COALESCE(SUM(core.fn_signed_amount(t.tx_type, t.amount)), 0) AS net_recorded_flow
+FROM core.customers c
+LEFT JOIN core.accounts a ON a.customer_id = c.customer_id
+LEFT JOIN core.transactions t ON t.account_id = a.account_id
+WHERE c.first_name IN ('John', 'Humberto')
+GROUP BY c.customer_id, c.first_name;
