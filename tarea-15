@@ -1,0 +1,35 @@
+SELECT 
+    AVG(amount) AS media_acct_1001
+FROM core.transactions t
+JOIN core.accounts a ON t.account_id = a.account_id
+WHERE a.account_number = 'ACCT-1001';
+
+SELECT 
+    AVG(t.amount) AS media_moneda_usd
+FROM core.transactions t
+JOIN core.accounts a ON t.account_id = a.account_id
+WHERE a.currency = 'USD';
+
+SELECT 
+    t.transaction_id,
+    a.account_number,
+    a.currency,
+    t.amount AS importe,
+    AVG(t.amount) OVER (
+        PARTITION BY t.account_id
+    ) AS media_cuenta,
+    AVG(t.amount) OVER (
+        PARTITION BY a.currency
+    ) AS media_moneda,
+    SUM(t.amount) OVER (
+        PARTITION BY t.account_id 
+        ORDER BY t.tx_timestamp ASC, t.transaction_id ASC
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    ) AS volumen_bruto_acumulado
+FROM core.transactions t
+INNER JOIN core.accounts a 
+    ON t.account_id = a.account_id
+ORDER BY 
+    a.account_number, 
+    t.tx_timestamp ASC, 
+    t.transaction_id ASC;
