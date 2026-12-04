@@ -1,0 +1,15 @@
+SELECT 
+    mes_inicio,
+    SUM(tx_count) AS total_eventos_mv,
+    SUM(gross_volume) AS volumen_total_mv
+FROM analytics.mv_monthly_account_volume
+GROUP BY mes_inicio
+ORDER BY mes_inicio ASC;
+
+SELECT 
+    DATE_TRUNC('month', tx_timestamp) AS mes_inicio,
+    COUNT(transaction_id) AS total_eventos_fuente,
+    SUM(amount) AS volumen_total_fuente
+FROM core.transactions
+GROUP BY DATE_TRUNC('month', tx_timestamp)
+ORDER BY mes_inicio ASC;
