@@ -1,0 +1,44 @@
+INSERT INTO core.transactions (transaction_id, account_id, tx_type, amount, tx_timestamp, description)
+VALUES
+ ('10000000-0000-0000-0000-000000000005', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'WITHDRAWAL', 75.00, '2026-10-01 10:00+00', 'Retiro histórico de octubre'),
+ ('10000000-0000-0000-0000-000000000006', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'DEPOSIT', 125.00, '2026-10-02 10:00+00', 'Depósito histórico de octubre')
+ON CONFLICT (transaction_id) DO NOTHING;
+
+SELECT COUNT(*) AS total_transacciones FROM core.transactions;
+
+WITH cuenta_volumen AS (
+    SELECT 
+        a.account_id,
+        a.account_number,
+        a.currency,
+        COALESCE(SUM(t.amount), 0) AS volumen_bruto
+    FROM core.accounts a
+    LEFT JOIN core.transactions t 
+        ON a.account_id = t.account_id
+    WHERE a.is_active = TRUE
+    GROUP BY a.account_id, a.account_number, a.currency
+)
+SELECT 
+    account_number,
+    currency,
+    volumen_bruto,
+    DENSE_RANK() OVER (PARTITION BY currency ORDER BY volumen_bruto DESC) AS ranking_volumen,
+    NTILE(2) OVER (PARTITION BY currency ORDER BY volumen_bruto DESC) AS cuantil_cuartil
+FROM cuenta_volumen
+ORDER BY ranking_volumen ASC, account_number ASC;
+
+SELECT 
+    t.account_id,
+    t.transaction_id,
+    t.amount AS importe_actual,
+    t.tx_timestamp,
+    LAG(t.amount) OVER (
+        PARTITION BY t.account_id 
+        ORDER BY t.tx_timestamp ASC, t.transaction_id ASC
+    ) AS importe_anterior_lag,
+    LEAD(t.amount) OVER (
+        PARTITION BY t.account_id 
+        ORDER BY t.tx_timestamp ASC, t.transaction_id ASC
+    ) AS importe_siguiente_lead
+FROM core.transactions t
+ORDER BY t.account_id, t.tx_timestamp ASC, t.transaction_id ASC;
