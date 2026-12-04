@@ -1,0 +1,32 @@
+SELECT
+    event_id,
+    record_id,
+    payload->>'new_balance' AS new_balance,
+    recorded_at
+FROM audit.universal_cdc_ledger
+WHERE event_type = 'BALANCE_UPDATED'
+ORDER BY event_id;
+
+EXPLAIN SELECT event_id, record_id, payload
+FROM audit.universal_cdc_ledger
+WHERE event_type = 'BALANCE_UPDATED' AND payload ? 'new_balance';
+
+EXPLAIN SELECT event_id, recorded_at
+FROM audit.universal_cdc_ledger
+WHERE recorded_at <= CURRENT_TIMESTAMP;
+
+EXPLAIN SELECT window_id
+FROM audit.review_windows
+WHERE review_period @> TIMESTAMPTZ '2026-09-15 00:00+00';
+
+REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.mv_monthly_account_volume;
+
+SELECT
+    SUM(tx_count) AS eventos_mv,
+    SUM(gross_volume) AS volumen_mv
+FROM analytics.mv_monthly_account_volume;
+
+SELECT
+    COUNT(*) AS eventos_fuente,
+    SUM(amount) AS volumen_fuente
+FROM core.transactions;
