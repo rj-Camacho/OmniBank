@@ -1,0 +1,19 @@
+SELECT event_id, account_id,tx_type,amount,tx_timestamp
+FROM transaction_events
+WHERE account_id = 'ACCT-1001'
+    AND tx_timestamp >= '2025-09-01'
+ORDER BY tx_timestamp DESC;
+
+SELECT account_id, customer_id, account_type, balance, is_active
+FROM accounts
+WHERE customer_id = 'CUST-JOHN'
+    AND is_active = true;
+
+EXPLAIN (ANALYZE, BUFERS)
+SELECT account_id_curtomer_id, account_type_balance, is_active
+FROM is_active = true;
+
+CREATE INDEX idx_account_active_cust
+ON accounts (customer_id)
+INCLUDE (account_id, account_type, balance)
+WHERE is_active = true;
