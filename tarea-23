@@ -1,84 +1,37 @@
-CREATE OR REPLACE PROCEDURE core.prc_record_withdrawal(p_account_id UUID, p_amount NUMERIC)
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    v_rows_updated INT;
+CREATE OR REPLACE PROCEDURE core.prc_record_withdrawal(p_account_id uuid,p_amount numeric)
+LANGUAGE plpgsql AS $$
 BEGIN
-    IF p_amount <= 0 THEN
-        RAISE EXCEPTION 'El importe del retiro debe ser estrictamente positivo.';
-    END IF;
+ IF p_amount IS NULL OR p_amount<=0 THEN RAISE EXCEPTION 'amount must be positive'; END IF;
+ UPDATE core.accounts SET balance=balance-p_amount,updated_at=CURRENT_TIMESTAMP
+ WHERE account_id=p_account_id AND is_active AND balance>=p_amount;
+ IF NOT FOUND THEN RAISE EXCEPTION 'account missing, inactive or insufficient funds'; END IF;
+ INSERT INTO core.transactions(account_id,tx_type,amount,description)
+ VALUES(p_account_id,'WITHDRAWAL',p_amount,'Retiro registrado por procedimiento');
+END; $$;
 
-    UPDATE core.accounts
-    SET balance = balance - p_amount,
-        updated_at = CURRENT_TIMESTAMP
-    WHERE account_id = p_account_id
-      AND is_active = TRUE
-      AND balance >= p_amount;
-
-    GET DIAGNOSTICS v_rows_updated = ROW_COUNT;
-
-    IF v_rows_updated = 0 THEN
-        RAISE EXCEPTION 'Operación rechazada: Fondos insuficientes, cuenta inactiva o inexistente.';
-    END IF;
-
-    INSERT INTO core.transactions (transaction_id, account_id, amount, tx_type, tx_timestamp)
-    VALUES (
-        gen_random_uuid(),
-        p_account_id,
-        core.fn_signed_amount('WITHDRAWAL', p_amount),
-        'WITHDRAWAL',
-        CURRENT_TIMESTAMP
-    );
-END;
-$$;
-
-
--- ------------------------------------------------------------------------------
--- 2. Prueba A: Fondos Insuficientes (Debe fallar y no alterar la semilla)
--- Intento de retirar 99,999.00 de ACCT-1001 (Saldo actual: 4950.00)
--- ------------------------------------------------------------------------------
--- Nota: Ejecutar este bloque de forma aislada generará una excepción controlada
--- y la cuenta conservará exactamente su saldo original de 4950.00 sin eventos huérfanos.
+-- Prueba aislada del comportamiento esperado.
 DO $$
-DECLARE
-    v_acc_id UUID;
+DECLARE before_balance numeric; after_balance numeric;
 BEGIN
-    SELECT account_id INTO v_acc_id FROM core.accounts WHERE account_number = 'ACCT-1001';
-    -- Esto lanzará la excepción esperada por fondos insuficientes:
-    CALL core.prc_record_withdrawal(v_acc_id, 99999.00);
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'Excepción capturada correctamente (Comportamiento esperado): %', SQLERRM;
+ SELECT balance INTO before_balance FROM core.accounts WHERE account_number='ACCT-1001';
+ BEGIN
+  CALL core.prc_record_withdrawal('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',100000);
+  RAISE EXCEPTION 'insufficient-funds call unexpectedly succeeded';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM <> 'account missing, inactive or insufficient funds' THEN RAISE; END IF;
+ END;
+ SELECT balance INTO after_balance FROM core.accounts WHERE account_number='ACCT-1001';
+ ASSERT after_balance=before_balance, 'rejected withdrawal changed balance';
 END $$;
-
-
--- ------------------------------------------------------------------------------
--- 3. Prueba B: Retiro Válido Reversible dentro de una Transacción
--- ------------------------------------------------------------------------------
-
--- Estado ANTES de la prueba
-SELECT account_number, balance, core.fn_account_tx_count(account_id) AS total_tx
-FROM core.accounts
-WHERE account_number = 'ACCT-1001';
-
+SELECT balance AS before_trial FROM core.accounts WHERE account_number='ACCT-1001';
+SELECT COUNT(*) AS events_before_trial FROM core.transactions
+WHERE account_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 BEGIN;
-
-    -- Retiro válido de 50.00 dentro de la transacción
-    DO $$
-    DECLARE
-        v_acc_id UUID;
-    BEGIN
-        SELECT account_id INTO v_acc_id FROM core.accounts WHERE account_number = 'ACCT-1001';
-        CALL core.prc_record_withdrawal(v_acc_id, 50.00);
-    END $$;
-
-    -- Estado DENTRO de la transacción (Balance disminuye en 50 y se añade 1 evento)
-    SELECT account_number, balance, core.fn_account_tx_count(account_id) AS total_tx
-    FROM core.accounts
-    WHERE account_number = 'ACCT-1001';
-
+CALL core.prc_record_withdrawal('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',25);
+SELECT balance AS trial_balance FROM core.accounts WHERE account_number='ACCT-1001';
+SELECT COUNT(*) AS trial_events FROM core.transactions
+WHERE account_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 ROLLBACK;
-
--- Estado DESPUÉS del ROLLBACK (Restauración exacta a la semilla original)
-SELECT account_number, balance, core.fn_account_tx_count(account_id) AS total_tx
-FROM core.accounts
-WHERE account_number = 'ACCT-1001';
+SELECT balance AS after_rollback FROM core.accounts WHERE account_number='ACCT-1001';
+SELECT COUNT(*) AS events_after_rollback FROM core.transactions
+WHERE account_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
